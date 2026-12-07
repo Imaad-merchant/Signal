@@ -1,11 +1,9 @@
-import React, { useState, useRef } from "react";
-import { Check, ArrowLeft, Trash2, AlertTriangle, Calendar, Loader2, CheckCircle2, Download, Upload, Unlink, FilePlus2, FileDown } from "lucide-react";
+import React, { useState, useRef, useEffect } from "react";
+import { Check, ArrowLeft, Trash2, AlertTriangle, Calendar, Loader2, CheckCircle2, Download, Upload, Unlink, FilePlus2, FileDown, Link2 } from "lucide-react";
 import ImportActivitiesDialog from "../components/dashboard/ImportActivitiesDialog";
 import ImportTasksDialog from "../components/dashboard/ImportTasksDialog";
 import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
-import SetupChecklist from "../components/SetupChecklist";
-import PushSettings from "../components/donna/PushSettings";
 
 
 
@@ -206,6 +204,42 @@ export default function Settings() {
     setDownloading(false);
   };
 
+  // Google account connection (used for two-way calendar sync). The OAuth
+  // callback sends the user back here with ?google=<status>.
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
+  const [googleResult, setGoogleResult] = useState(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const g = params.get("google");
+    if (!g) return;
+    const msg = {
+      connected: "Google connected.",
+      denied: "Google connection was cancelled.",
+      norefresh: "Google didn't return a refresh token. Try connecting again.",
+      unconfigured: "Google isn't set up on the server yet.",
+      error: "Something went wrong connecting Google.",
+    }[g];
+    if (msg) setGoogleResult({ success: g === "connected", message: msg });
+    params.delete("google");
+    const qs = params.toString();
+    window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : ""));
+  }, []);
+
+  const handleConnectGoogle = async () => {
+    setConnectingGoogle(true);
+    setGoogleResult(null);
+    try {
+      const res = await base44.functions.invoke("donna", { route: "google-connect" });
+      const url = res?.data?.url || res?.url;
+      if (url) { window.location.href = url; return; }
+      setGoogleResult({ success: false, message: "Google isn't set up on the server yet." });
+    } catch (e) {
+      setGoogleResult({ success: false, message: e.message || "Couldn't start the Google connection." });
+    }
+    setConnectingGoogle(false);
+  };
+
   const handleGoogleCalendarSync = async () => {
     setSyncing(true);
     setSyncResult(null);
@@ -333,7 +367,6 @@ export default function Settings() {
         </div>
       </div>
 
-      <SetupChecklist />
 
       {/* Import & Export */}
       <Section title="Import & Export">
@@ -385,6 +418,23 @@ export default function Settings() {
 
       {/* Google Calendar Sync */}
       <Section title="Google Calendar">
+        <Row label="Google account" description="Connect (or reconnect) Google so your calendar syncs both ways">
+          <button
+            onClick={handleConnectGoogle}
+            disabled={connectingGoogle}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 border border-blue-500/20 transition-colors min-h-[44px] disabled:opacity-60"
+          >
+            {connectingGoogle ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+            {connectingGoogle ? "Opening Google…" : "Connect Google"}
+          </button>
+        </Row>
+        {googleResult && (
+          <div className={`flex items-center gap-2 text-xs rounded-xl px-3 py-2 ${
+            googleResult.success ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"
+          }`}>
+            {googleResult.success ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />} {googleResult.message}
+          </div>
+        )}
         <Row label="Sync to Google Calendar" description="Push all your tasks with due dates to your Google Calendar">
           <div className="flex items-center gap-2">
             <button
@@ -442,11 +492,6 @@ export default function Settings() {
             ))}
           </div>
         </Row>
-      </Section>
-
-      {/* Notifications */}
-      <Section title="Notifications">
-        <PushSettings />
       </Section>
 
       {/* About */}

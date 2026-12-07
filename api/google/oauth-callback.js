@@ -3,14 +3,14 @@
 // No bearer token on this hop (it's a browser redirect from Google), so we trust
 // the HMAC-signed `state` to know which user connected. We exchange the code for a
 // refresh token and store it — server-only — in google_tokens/{uid}, then bounce
-// the user back to /cowork with a status flag.
+// the user back to /Settings with a status flag.
 import { exchangeCode } from "./_client.js";
 import { verifyState } from "./_state.js";
 import { getAdminDb, isAdminConfigured } from "../_firebaseAdmin.js";
 
 function redirectBack(res, status) {
   const app = process.env.APP_URL || "";
-  res.writeHead(302, { Location: `${app}/Donna?google=${status}` });
+  res.writeHead(302, { Location: `${app}/Settings?google=${status}` });
   res.end();
 }
 

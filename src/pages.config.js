@@ -48,9 +48,7 @@
  * The mainPage value must match a key in the PAGES object exactly.
  */
 import Dashboard from './pages/Dashboard';
-import Donna from './pages/Donna';
 import Focus from './pages/Focus';
-import Money from './pages/Money';
 import Settings from './pages/Settings';
 import Tasks from './pages/Tasks';
 import __Layout from './Layout.jsx';
@@ -58,9 +56,7 @@ import __Layout from './Layout.jsx';
 
 export const PAGES = {
     "Dashboard": Dashboard,
-    "Donna": Donna,
     "Focus": Focus,
-    "Money": Money,
     "Settings": Settings,
     "Tasks": Tasks,
 }
