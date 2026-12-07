@@ -34,9 +34,10 @@ export default async function handler(req, res) {
   const db = getAdminDb();
   try {
     if (isCron) {
-      // Two daily crons (see vercel.json): ?job=morning (poll Google + notify) and
-      // ?job=evening (notify). No job → just poll Google (manual/legacy).
-      // Nightly Plaid refresh — sync every linked item across all users.
+      // Only ?job=gcal-sync is scheduled now (see vercel.json). The morning/evening
+      // briefing and plaid-sync crons were turned off when Donna and Money were
+      // archived (archive/README.md); their handlers stay here for restoring.
+      // ?job=morning (poll Google + notify), ?job=evening (notify), no job → poll Google.
       if (req.query && req.query.job === "plaid-sync") {
         const out = await runPlaidSync(db);
         return res.status(200).json({ ok: true, job: "plaid-sync", ...out, ran_at: new Date().toISOString() });

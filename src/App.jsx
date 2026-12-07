@@ -7,12 +7,14 @@ import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import Login from './pages/Login';
 
-// Legacy /cowork deep links (push notifications, Google OAuth callback, briefing
-// emails) now redirect to the canonical /Donna route, preserving any query (e.g.
-// ?google=connected).
-const CoworkRedirect = () => {
+// Donna and Money are archived (see archive/README.md). Old links to them —
+// /cowork, /Donna, /Money from push notifications, briefing emails or bookmarks —
+// land on the calendar instead of a 404. A ?google= result from an old OAuth
+// round-trip goes to Settings, where Google is connected now.
+const ArchivedRedirect = () => {
   const loc = useLocation();
-  return <Navigate to={`/Donna${loc.search}`} replace />;
+  const to = new URLSearchParams(loc.search).has("google") ? `/Settings${loc.search}` : "/";
+  return <Navigate to={to} replace />;
 };
 
 const { Pages, Layout, mainPage } = pagesConfig;
@@ -56,7 +58,9 @@ const AuthenticatedApp = () => {
           }
         />
       ))}
-      <Route path="/cowork" element={<CoworkRedirect />} />
+      <Route path="/cowork" element={<ArchivedRedirect />} />
+      <Route path="/Donna" element={<ArchivedRedirect />} />
+      <Route path="/Money" element={<ArchivedRedirect />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );
