@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Check, ArrowLeft, Trash2, AlertTriangle, Calendar, Loader2, CheckCircle2, Download, Upload, Unlink, FilePlus2, FileDown, Link2 } from "lucide-react";
+import { Check, Trash2, AlertTriangle, Calendar, Loader2, CheckCircle2, Download, Upload, Unlink, FilePlus2, FileDown, Link2 } from "lucide-react";
 import ImportActivitiesDialog from "../components/dashboard/ImportActivitiesDialog";
 import ImportTasksDialog from "../components/dashboard/ImportTasksDialog";
 import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
+import PageSwitcher from "../components/PageSwitcher";
 
 
 
@@ -357,14 +358,12 @@ export default function Settings() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate('/')} className="p-2 rounded-xl hover:bg-white/10 text-gray-400 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-100">Settings</h1>
           <p className="text-sm text-gray-500 mt-1">Customize your Signal experience</p>
         </div>
+        <PageSwitcher currentPageName="Settings" />
       </div>
 
 

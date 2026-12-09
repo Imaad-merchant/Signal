@@ -490,7 +490,7 @@ export default function MemoriesView({ pages, onOpen, onDelete, onUpdate }) {
       </div>
 
       {/* Right pane — Obsidian-style backlinks / note info */}
-      <aside className="w-full md:w-72 shrink-0 border-t md:border-t-0 md:border-l border-white/[0.06] bg-[#1a1b1c] overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))]">
+      <aside className="w-full md:w-72 shrink-0 border-t md:border-t-0 md:border-l border-white/[0.06] bg-[#1a1b1c] overflow-y-auto pb-[env(safe-area-inset-bottom)]">
         {sel && panel ? (
           <>
             <div className="px-4 py-3 border-b border-white/[0.05]">
