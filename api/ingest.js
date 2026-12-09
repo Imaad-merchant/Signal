@@ -2,7 +2,7 @@
 // shared secret their bearer token matches — so this is one Serverless Function
 // instead of two (Hobby plan caps a deployment at 12):
 //   - the local worker      → Authorization: Bearer <DEVICE_TOKEN>  (POST telemetry/grades)
-//   - a connected app       → the same DEVICE_TOKEN, ?job=tasks  (calendar items)
+//   - a connected app       → Authorization: Bearer <DOLPHIN_TOKEN>  (?job=tasks only: calendar items)
 //   - the Vercel Cron poller → Authorization: Bearer <CRON_SECRET>  (GET, pull Google)
 // Both write with the Admin SDK. A leaked DEVICE_TOKEN can only touch DEVICE_USER_ID.
 import { timingSafeEqual } from "node:crypto";
@@ -30,11 +30,17 @@ export default async function handler(req, res) {
   const header = req.headers?.authorization || "";
   const isCron = matches(header, process.env.CRON_SECRET);
   const isDevice = matches(header, process.env.DEVICE_TOKEN);
-  if (!isCron && !isDevice) return res.status(401).json({ error: "Unauthorized" });
+  // Dolphin's own token: it opens the calendar items and nothing else here, so
+  // it can be handed out, or changed, without touching the worker's.
+  const isApp = matches(header, process.env.DOLPHIN_TOKEN);
+  if (!isCron && !isDevice && !isApp) return res.status(401).json({ error: "Unauthorized" });
+  const wantsTasks = !!req.query && req.query.job === "tasks";
+  if (isApp && !isCron && !isDevice && !wantsTasks) return res.status(403).json({ error: "This token is for calendar items only (?job=tasks)." });
   if (!isAdminConfigured()) return res.status(503).json({ error: "Firebase Admin not configured" });
 
   const db = getAdminDb();
   try {
+    if (isApp && wantsTasks) return await tasksJob(db, req, res);
     if (isCron) {
       // Only ?job=gcal-sync is scheduled now (see vercel.json). The morning/evening
       // briefing and plaid-sync crons were turned off when Donna and Money were
@@ -62,9 +68,6 @@ export default async function handler(req, res) {
     const job = req.query && req.query.job;
     if (job === "outbox") return await pullOutbox(db, res);
     if (job === "commands") return await pullCommands(db, res);
-    // A connected app (Dolphin's bots) reading and writing calendar items:
-    // GET lists, POST adds and changes. See _tasksApi.js.
-    if (job === "tasks") return await tasksJob(db, req, res);
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
     return await workerPush(db, req, res);
   } catch (err) {
@@ -571,8 +574,9 @@ Return JSON: { "bucket": string, "title": string, "content": markdown }`;
   } catch { /* ignore */ }
 }
 
-// ?job=tasks — the owner's calendar items for a connected app. Owner-scoped like
-// every device call: DEVICE_USER_ID decides whose, never the caller.
+// ?job=tasks — the owner's calendar items for a connected app (DOLPHIN_TOKEN):
+// GET lists, POST adds and changes. See _tasksApi.js. Owner-scoped like every
+// device call: DEVICE_USER_ID decides whose, never the caller.
 async function tasksJob(db, req, res) {
   const uid = process.env.DEVICE_USER_ID;
   if (!uid) return res.status(503).json({ error: "DEVICE_USER_ID not configured" });

@@ -133,6 +133,27 @@ test("changing: only the owner's items, only the fields sent; done stamps the da
   assert.equal(db.raw("tasks").find((t) => t.id === "t1").userId, ME);
 });
 
+test("something over several days: the end follows the start, and a range catches it part-way", async () => {
+  const db = fakeDb(seed());
+  const out = await writeTasks(db, ME, { add: [
+    { title: "Recruiting trip", due_date: "2026-12-18", end_date: "2026-12-20" },
+    { title: "Backwards", due_date: "2026-12-18", end_date: "2026-12-17" },
+    { title: "One day", due_date: "2026-12-22", end_date: "2026-12-22" },
+    { title: "No start", end_date: "2026-12-22" },
+  ] });
+  assert.deepEqual(out.added.map((t) => [t.title, t.end_date]), [["Recruiting trip", "2026-12-20"], ["One day", undefined]]);
+  assert.equal("end_date" in db.raw("tasks").find((t) => t.title === "One day"), false);
+  assert.match(out.errors.find((e) => e.add === 1).error, /before the start/);
+  assert.match(out.errors.find((e) => e.add === 3).error, /needs a start date/);
+  const trip = out.added[0].id;
+  // In a range that starts in the middle of it.
+  assert.deepEqual((await listTasks(db, ME, { from: "2026-12-19", to: "2026-12-19" })).tasks.map((t) => t.title), ["Recruiting trip"]);
+  // Moving the start past the old end is refused; moving both is fine; clearing the end works.
+  assert.match((await writeTasks(db, ME, { update: [{ id: trip, due_date: "2026-12-21" }] })).errors[0].error, /before the start/);
+  assert.equal((await writeTasks(db, ME, { update: [{ id: trip, due_date: "2026-12-21", end_date: "2026-12-23" }] })).updated[0].end_date, "2026-12-23");
+  assert.equal((await writeTasks(db, ME, { update: [{ id: trip, end_date: null }] })).updated[0].end_date, undefined);
+});
+
 test("an empty call and an oversized one are refused before anything is read", async () => {
   const db = fakeDb(seed());
   assert.equal((await writeTasks(db, ME, {})).status, 400);

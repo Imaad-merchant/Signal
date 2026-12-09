@@ -1,6 +1,7 @@
-// Calendar items for a connected app (Dolphin's bots), behind the same device
-// token as the local worker. Everything is scoped to DEVICE_USER_ID: a caller
-// can only ever read or change that one owner's tasks.
+// Calendar items for a connected app (Dolphin's bots), behind its own token,
+// DOLPHIN_TOKEN, which opens this and nothing else on the machine route.
+// Everything is scoped to DEVICE_USER_ID: a caller can only ever read or
+// change that one owner's tasks.
 //
 //   GET  /api/ingest?job=tasks&from=YYYY-MM-DD&to=YYYY-MM-DD&status=open|all
 //        -> { tasks: [...], categories: [...] }
@@ -39,6 +40,7 @@ export function taskOut(id, t = {}) {
     title: t.title || "",
     ...(t.description ? { description: t.description } : {}),
     due_date: t.due_date || null,
+    ...(t.end_date && t.end_date !== t.due_date ? { end_date: t.end_date } : {}),
     status: statusOut(t.status),
     priority: PRIORITIES.includes(t.priority) ? t.priority : "medium",
     category: t.category || "work",
@@ -62,6 +64,12 @@ export function cleanTask(input, { partial = false, categoryKeys = [] } = {}) {
     else if (!isDate(src.due_date)) return { error: `"${text(src.due_date, 30)}" is not a date. Use YYYY-MM-DD.` };
     else data.due_date = src.due_date;
   }
+  // A last day, for something that runs over several days.
+  if ("end_date" in src) {
+    if (src.end_date === null || src.end_date === "") data.end_date = null;
+    else if (!isDate(src.end_date)) return { error: `"${text(src.end_date, 30)}" is not a date. Use YYYY-MM-DD.` };
+    else data.end_date = src.end_date;
+  }
   if ("status" in src) {
     if (!STATUSES.includes(src.status)) return { error: `Status must be one of: ${STATUSES.join(", ")}.` };
     data.status = src.status;
@@ -82,6 +90,16 @@ export function cleanTask(input, { partial = false, categoryKeys = [] } = {}) {
   return { data };
 }
 
+// The last day has to follow the first; the same day is just one day. Returns
+// an error, or null with `task.end_date` tidied in place.
+export function spanProblem(task) {
+  if (!task.end_date) return null;
+  if (!task.due_date) return "An end date needs a start date (due_date) too.";
+  if (task.end_date < task.due_date) return `The end date ${task.end_date} is before the start ${task.due_date}.`;
+  if (task.end_date === task.due_date) task.end_date = null;
+  return null;
+}
+
 // Which of the owner's tasks a list call returns, oldest date first; undated last.
 export function pickTasks(docs, { from = "", to = "", status = "open" } = {}) {
   const lo = isDate(from) ? from : "";
@@ -91,7 +109,9 @@ export function pickTasks(docs, { from = "", to = "", status = "open" } = {}) {
     .filter((t) => {
       if (!lo && !hi) return true;
       if (!t.due_date) return false;
-      return (!lo || t.due_date >= lo) && (!hi || t.due_date <= hi);
+      // Anything on the calendar during the range, including a span that started before it.
+      const last = t.end_date && t.end_date > t.due_date ? t.end_date : t.due_date;
+      return (!lo || last >= lo) && (!hi || t.due_date <= hi);
     })
     .sort((a, b) => String(a.due_date || "9999").localeCompare(String(b.due_date || "9999")) || String(a.title).localeCompare(String(b.title)))
     .slice(0, MAX_LIST);
@@ -130,11 +150,13 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
   const updated = [];
   const errors = [];
   for (const [i, item] of add.entries()) {
-    const { data, error } = cleanTask(item, { categoryKeys });
+    const { data, error: bad } = cleanTask(item, { categoryKeys });
+    const error = bad || spanProblem(data);
     if (error) { errors.push({ add: i, error }); continue; }
     // The same title on the same day already there: say so rather than double it.
     const twin = existing.find((t) => (t.title || "").trim().toLowerCase() === data.title.toLowerCase() && (t.due_date || null) === (data.due_date || null) && statusOut(t.status) !== "done");
     if (twin) { errors.push({ add: i, error: `"${data.title}" is already on the calendar${data.due_date ? ` for ${data.due_date}` : ""} (id ${twin.id}).`, id: twin.id }); continue; }
+    if (data.end_date === null) delete data.end_date;
     const doc = { ...data, userId: uid, created_by: email, source: "dolphin", created_date: now, updated_date: now };
     const ref = await db.collection("tasks").add(doc);
     existing.push({ id: ref.id, ...doc });
@@ -146,12 +168,17 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
     // Not found and not yours look the same on purpose.
     if (!cur) { errors.push({ update: i, error: `There is no calendar item with id "${id.slice(0, 40)}".` }); continue; }
     const { id: _drop, ...fields } = item;
-    const { data, error } = cleanTask(fields, { partial: true, categoryKeys });
+    const { data, error: bad } = cleanTask(fields, { partial: true, categoryKeys });
+    // Checked on the item as it will be: a moved start can pass an old end.
+    const after = bad ? null : { due_date: cur.due_date || null, end_date: cur.end_date || null, ...data };
+    const error = bad || spanProblem(after);
     if (error) { errors.push({ update: i, error, id }); continue; }
+    if ("end_date" in data || "due_date" in data) data.end_date = after.end_date || null;
     const patch = { ...data, updated_date: now };
     if (data.status === "done" && statusOut(cur.status) !== "done") patch.completed_date = now;
     if (data.status && data.status !== "done") patch.completed_date = null;
     await db.collection("tasks").doc(id).set(patch, { merge: true });
+    mine.set(id, { ...cur, ...patch });
     updated.push(taskOut(id, { ...cur, ...patch }));
   }
   return { added, updated, errors };
