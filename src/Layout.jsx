@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import MobileBottomTab from "./components/MobileBottomTab";
 
 export default function Layout({ children, currentPageName }) {
   const [themeColor, setThemeColor] = useState(() => localStorage.getItem("pulse_theme") || "#4285f4");
@@ -25,7 +24,6 @@ export default function Layout({ children, currentPageName }) {
           overscroll-behavior: none;
         }
         :root { --pulse-theme: ${themeColor}; }
-        .safe-area-pb { padding-bottom: calc(env(safe-area-inset-bottom) + 4rem); }
         button, a, [role="button"], nav, label {
           user-select: none;
           -webkit-user-select: none;
@@ -40,13 +38,12 @@ export default function Layout({ children, currentPageName }) {
           animate={{ opacity: 1, x: 0 }}
           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -16 }}
           transition={{ duration: reduceMotion ? 0.08 : 0.18, ease: "easeInOut" }}
-          className={isFullHeight ? "overflow-hidden" : "p-4 sm:p-6 lg:p-8 pb-20"}
+          className={isFullHeight ? "overflow-hidden" : "p-4 sm:p-6 lg:p-8"}
           style={isFullHeight ? { height: "calc(100dvh - env(safe-area-inset-top))" } : undefined}
         >
           {children}
         </motion.main>
       </AnimatePresence>
-      <MobileBottomTab currentPageName={currentPageName} />
     </div>
   );
 }

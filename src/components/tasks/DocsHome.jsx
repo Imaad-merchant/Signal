@@ -228,8 +228,8 @@ export default function DocsHome({ pages, user, onOpen, onCreate, onDelete, onUp
   const rowClick = (p) => { if (selectMode) toggleSelect(p.id); else onOpen(p); };
 
   return (
-    <div className="h-full overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))]">
-      <div className="max-w-5xl mx-auto px-6 py-7">
+    <div className="h-full overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <div className="w-full px-4 sm:px-6 lg:px-10 py-7">
         {/* Header / breadcrumb */}
         <div className="mb-6 flex items-center gap-2 min-w-0">
           {currentFolder ? (

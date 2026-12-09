@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { Plus, Search, ArrowLeft, Loader2, Folder, History, StickyNote, ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Calendar as CalendarIcon, Trash2, RotateCcw, AlertTriangle } from "lucide-react";
+import { Plus, Search, ArrowLeft, Loader2, Folder, History, StickyNote, ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Trash2, RotateCcw, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,6 +23,7 @@ import TemplatePicker from "../components/tasks/TemplatePicker";
 import { ICON_MAP } from "../components/tasks/NotionSidebar";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
+import PageSwitcher from "../components/PageSwitcher";
 import { format, isToday, parseISO } from "date-fns";
 import { useIsMobile } from "../components/useIsMobile";
 
@@ -756,14 +757,6 @@ export default function Tasks() {
           >
             {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
           </button>
-          <button
-            onClick={() => navigate(createPageUrl("Dashboard"))}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-gray-400 hover:text-gray-100 text-[11.5px] transition-colors"
-            title="Back to calendar"
-          >
-            <CalendarIcon className="h-3 w-3" />
-            Calendar
-          </button>
           {view === "page" && selectedPage && (
             <div className="flex items-center gap-1.5 text-[12.5px] text-gray-500">
               <span className="text-gray-700">/</span>
@@ -777,6 +770,7 @@ export default function Tasks() {
               <span>AI is visualizing your notes...</span>
             </div>
           )}
+          <PageSwitcher currentPageName="Tasks" />
         </div>
 
         {/* Body — Home tasks view OR page editor based on type */}
