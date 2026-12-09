@@ -3,8 +3,9 @@
 // Everything is scoped to DEVICE_USER_ID: a caller can only ever read or
 // change that one owner's tasks.
 //
-//   GET  /api/ingest?job=tasks&from=YYYY-MM-DD&to=YYYY-MM-DD&status=open|all
-//        -> { tasks: [...], categories: [...] }
+//   GET  /api/ingest?job=tasks&ping=1     -> { ok: true }   (no database read)
+//   GET  /api/ingest?job=tasks&from=YYYY-MM-DD&to=YYYY-MM-DD&status=open|all&undated=1
+//        -> { tasks: [...], categories: [...], total, more }
 //   POST /api/ingest?job=tasks   { add: [...], update: [...] }
 //        -> { added: [...], updated: [...], errors: [...] }
 //
@@ -100,21 +101,22 @@ export function spanProblem(task) {
   return null;
 }
 
-// Which of the owner's tasks a list call returns, oldest date first; undated last.
-export function pickTasks(docs, { from = "", to = "", status = "open" } = {}) {
+// Which of the owner's tasks a list call matches, oldest date first; undated
+// last. All of them: the caller cuts the list (see listTasks). In a date range,
+// items with no day are left out unless `undated` asks for them too.
+export function pickTasks(docs, { from = "", to = "", status = "open", undated = false } = {}) {
   const lo = isDate(from) ? from : "";
   const hi = isDate(to) ? to : "";
   return docs
     .filter((t) => (status === "all" ? true : statusOut(t.status) !== "done"))
     .filter((t) => {
       if (!lo && !hi) return true;
-      if (!t.due_date) return false;
+      if (!t.due_date) return !!undated;
       // Anything on the calendar during the range, including a span that started before it.
       const last = t.end_date && t.end_date > t.due_date ? t.end_date : t.due_date;
       return (!lo || last >= lo) && (!hi || t.due_date <= hi);
     })
-    .sort((a, b) => String(a.due_date || "9999").localeCompare(String(b.due_date || "9999")) || String(a.title).localeCompare(String(b.title)))
-    .slice(0, MAX_LIST);
+    .sort((a, b) => String(a.due_date || "9999").localeCompare(String(b.due_date || "9999")) || String(a.title).localeCompare(String(b.title)));
 }
 
 async function ownerDocs(db, uid, name) {
@@ -125,11 +127,14 @@ async function ownerDocs(db, uid, name) {
 // GET ?job=tasks
 export async function listTasks(db, uid, query = {}) {
   const [tasks, cats] = await Promise.all([ownerDocs(db, uid, "tasks"), ownerDocs(db, uid, "categories")]);
-  const picked = pickTasks(tasks, { from: query.from, to: query.to, status: query.status === "all" ? "all" : "open" });
+  const picked = pickTasks(tasks, { from: query.from, to: query.to, status: query.status === "all" ? "all" : "open", undated: !!query.undated });
+  // Cut to a size a caller can take in, and say so: `more` means the list is
+  // not all of it, and a narrower range is the way to see the rest.
   return {
-    tasks: picked.map((t) => taskOut(t.id, t)),
+    tasks: picked.slice(0, MAX_LIST).map((t) => taskOut(t.id, t)),
     categories: cats.filter((c) => c.key).map((c) => ({ key: c.key, label: c.label || c.key })),
     total: picked.length,
+    more: picked.length > MAX_LIST,
   };
 }
 
@@ -182,4 +187,17 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
     updated.push(taskOut(id, { ...cur, ...patch }));
   }
   return { added, updated, errors };
+}
+
+// The whole job, as { status, body }: ping, list, or write.
+export async function handleTasks(db, uid, req) {
+  const query = req.query || {};
+  // "Are you there?" from the connected app, asked every few minutes: answered
+  // without reading anything, so it costs the database nothing.
+  if (req.method === "GET" && query.ping) return { status: 200, body: { ok: true } };
+  if (req.method === "GET") return { status: 200, body: await listTasks(db, uid, query) };
+  if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed" } };
+  const out = await writeTasks(db, uid, req.body || {});
+  if (out.error) return { status: out.status || 400, body: { error: out.error } };
+  return { status: 200, body: out };
 }

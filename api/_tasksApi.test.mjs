@@ -1,7 +1,7 @@
 // node --test api/_tasksApi.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanTask, isDate, listTasks, pickTasks, taskOut, writeTasks, MAX_BATCH } from "./_tasksApi.js";
+import { cleanTask, handleTasks, isDate, listTasks, pickTasks, taskOut, writeTasks, MAX_BATCH, MAX_LIST } from "./_tasksApi.js";
 
 // A stand-in for the Admin Firestore: collections of docs, with the three
 // calls the module makes (where().get(), add(), doc().set()).
@@ -81,6 +81,24 @@ test("listing: open items by default, in a date range, oldest first, undated las
   assert.deepEqual(pickTasks(mine, { from: "next week" }).map((t) => t.id), ["t1", "t3", "t4"]);
 });
 
+test("in a range, items with no day are left out unless asked for", () => {
+  const mine = seed().tasks.filter((t) => t.userId === ME);
+  const range = { from: "2026-12-01", to: "2026-12-31" };
+  assert.deepEqual(pickTasks(mine, range).map((t) => t.id), ["t1", "t3"]);
+  assert.deepEqual(pickTasks(mine, { ...range, undated: true }).map((t) => t.id), ["t1", "t3", "t4"]);
+});
+
+test("a long list is cut, and says it was", async () => {
+  const many = Array.from({ length: MAX_LIST + 5 }, (_, i) => ({ id: `m${i}`, userId: ME, title: `Item ${String(i).padStart(3, "0")}`, due_date: "2026-12-10", status: "not_started" }));
+  const cut = await listTasks(fakeDb({ tasks: many, categories: [] }), ME, {});
+  assert.equal(cut.tasks.length, MAX_LIST);
+  assert.equal(cut.total, MAX_LIST + 5);
+  assert.equal(cut.more, true);
+  const whole = await listTasks(fakeDb(seed()), ME, {});
+  assert.equal(whole.more, false);
+  assert.equal(whole.total, 3);
+});
+
 test("a list call returns only the owner's items and categories", async () => {
   const out = await listTasks(fakeDb(seed()), ME, {});
   assert.deepEqual(out.tasks.map((t) => t.id), ["t1", "t3", "t4"]);
@@ -91,9 +109,9 @@ test("a list call returns only the owner's items and categories", async () => {
 
 test("adding writes the item as the owner's, marked as from Dolphin", async () => {
   const db = fakeDb(seed());
-  const out = await writeTasks(db, ME, { add: [{ title: "Whitley Penn info session", due_date: "2026-12-14", category: "school", priority: "high" }] }, { now: "2026-12-08T20:00:00.000Z" });
+  const out = await writeTasks(db, ME, { add: [{ title: "Acme info session", due_date: "2026-12-14", category: "school", priority: "high" }] }, { now: "2026-12-08T20:00:00.000Z" });
   assert.equal(out.errors.length, 0);
-  assert.deepEqual(out.added, [{ id: "new1", title: "Whitley Penn info session", due_date: "2026-12-14", status: "todo", priority: "high", category: "school", source: "dolphin" }]);
+  assert.deepEqual(out.added, [{ id: "new1", title: "Acme info session", due_date: "2026-12-14", status: "todo", priority: "high", category: "school", source: "dolphin" }]);
   const stored = db.raw("tasks").find((t) => t.id === "new1");
   assert.equal(stored.userId, ME);
   assert.equal(stored.created_by, "me@example.test");
@@ -152,6 +170,21 @@ test("something over several days: the end follows the start, and a range catche
   assert.match((await writeTasks(db, ME, { update: [{ id: trip, due_date: "2026-12-21" }] })).errors[0].error, /before the start/);
   assert.equal((await writeTasks(db, ME, { update: [{ id: trip, due_date: "2026-12-21", end_date: "2026-12-23" }] })).updated[0].end_date, "2026-12-23");
   assert.equal((await writeTasks(db, ME, { update: [{ id: trip, end_date: null }] })).updated[0].end_date, undefined);
+});
+
+test("the job: a ping reads nothing; a list, a write and anything else are told apart", async () => {
+  const untouchable = { collection() { throw new Error("a ping must not read the database"); } };
+  assert.deepEqual(await handleTasks(untouchable, ME, { method: "GET", query: { job: "tasks", ping: "1" } }), { status: 200, body: { ok: true } });
+  const db = fakeDb(seed());
+  const list = await handleTasks(db, ME, { method: "GET", query: { job: "tasks" } });
+  assert.equal(list.status, 200);
+  assert.equal(list.body.tasks.length, 3);
+  const write = await handleTasks(db, ME, { method: "POST", query: {}, body: { add: [{ title: "New thing", due_date: "2026-12-15" }] } });
+  assert.equal(write.body.added.length, 1);
+  assert.equal((await handleTasks(db, ME, { method: "POST", query: {}, body: {} })).status, 400);
+  assert.equal((await handleTasks(db, ME, { method: "DELETE", query: {} })).status, 405);
+  // A ping is a GET: a POST with ping set is still a write, not a way round the checks.
+  assert.equal((await handleTasks(db, ME, { method: "POST", query: { ping: "1" }, body: {} })).status, 400);
 });
 
 test("an empty call and an oversized one are refused before anything is read", async () => {

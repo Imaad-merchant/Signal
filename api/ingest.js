@@ -13,7 +13,7 @@ import { callLLM, parseJSON } from "./_llm.js";
 import { refreshAccessToken, listImportantMail, listRecentDriveFiles, listUpcomingEvents, searchDrive, exportFileText } from "./google/_client.js";
 import { syncPlaidItem } from "./plaid/_client.js";
 import { syncCalendarForUser } from "./google/_sync.js";
-import { listTasks, writeTasks } from "./_tasksApi.js";
+import { handleTasks } from "./_tasksApi.js";
 
 function matches(header, secret) {
   if (!secret) return false;
@@ -580,11 +580,8 @@ Return JSON: { "bucket": string, "title": string, "content": markdown }`;
 async function tasksJob(db, req, res) {
   const uid = process.env.DEVICE_USER_ID;
   if (!uid) return res.status(503).json({ error: "DEVICE_USER_ID not configured" });
-  if (req.method === "GET") return res.status(200).json(await listTasks(db, uid, req.query || {}));
-  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-  const out = await writeTasks(db, uid, req.body || {});
-  if (out.error) return res.status(out.status || 400).json({ error: out.error });
-  return res.status(200).json(out);
+  const out = await handleTasks(db, uid, req);
+  return res.status(out.status).json(out.body);
 }
 
 // GET ?job=outbox — pending notes for the worker to write into the vault (marks them "writing").
