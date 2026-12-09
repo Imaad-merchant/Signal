@@ -713,8 +713,16 @@ export default function Dashboard() {
           <h2 className="text-sm font-medium text-gray-200 truncate min-w-0 ml-1">{headerLabel()}</h2>
 
           <div className="ml-auto flex items-center gap-1">
-            {/* View switcher */}
-            <div className="flex items-center bg-[#252627] rounded-md border border-white/[0.06] overflow-hidden">
+            {/* View switcher: a dropdown on phones (room for the page switcher), buttons from md up */}
+            <select
+              value={view}
+              onChange={(e) => setView(e.target.value)}
+              aria-label="Calendar view"
+              className="md:hidden bg-[#252627] rounded-md border border-white/[0.06] px-1.5 py-1.5 text-[11px] font-medium text-gray-300 focus:outline-none"
+            >
+              {VIEWS.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <div className="hidden md:flex items-center bg-[#252627] rounded-md border border-white/[0.06] overflow-hidden">
               {VIEWS.map((v) => (
                 <button
                   key={v}

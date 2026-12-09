@@ -435,7 +435,7 @@ export default function Settings() {
           </div>
         )}
         <Row label="Sync to Google Calendar" description="Push all your tasks with due dates to your Google Calendar">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             <button
               onClick={handleGoogleCalendarSync}
               disabled={syncing}
