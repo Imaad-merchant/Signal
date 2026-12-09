@@ -4,6 +4,7 @@
 // change that one owner's tasks.
 //
 //   GET  /api/ingest?job=tasks&ping=1     -> { ok: true }   (no database read)
+//   GET  /api/ingest?job=tasks&ping=1&categories=1  -> { ok, categories }  (reads only the categories)
 //   GET  /api/ingest?job=tasks&from=YYYY-MM-DD&to=YYYY-MM-DD&status=open|all&undated=1
 //        -> { tasks: [...], categories: [...], total, more }
 //   POST /api/ingest?job=tasks   { add: [...], update: [...] }
@@ -34,8 +35,32 @@ export function isDate(v) {
 // Google-mirrored items are stored as "not_started"; to a caller that is "todo".
 export const statusOut = (s) => (STATUSES.includes(s) ? s : "todo");
 
+// The owner's categories as a caller sees them: { key, label }.
+export const categoryList = (cats = []) => cats.filter((c) => c && c.key).map((c) => ({ key: c.key, label: c.label || c.key }));
+
+// Which of the owner's categories a caller means. A caller (a small model)
+// will name one the way a person does, "UH" or "travel", not by its stored key
+// ("uh_1775714003126"), so a name is matched as well as a key, ignoring case,
+// and a key's own name without the number the app adds to make it unique.
+export function findCategory(input, categories = []) {
+  const want = text(input, 60).toLowerCase();
+  if (!want) return null;
+  const bare = (k) => String(k).toLowerCase().replace(/_\d+$/, "");
+  const by = (f) => categories.find((c) => f(c));
+  return (
+    by((c) => c.key === text(input, 60)) ||
+    by((c) => String(c.key).toLowerCase() === want) ||
+    by((c) => String(c.label || "").trim().toLowerCase() === want) ||
+    by((c) => bare(c.key) === want) ||
+    null
+  );
+}
+const categoryNames = (categories) => categories.map((c) => c.label || c.key).join(", ");
+
 // What a caller is shown of a task: its own fields only, never userId or tokens.
-export function taskOut(id, t = {}) {
+// `categories` adds the category's name, so it can be shown to a person.
+export function taskOut(id, t = {}, categories = []) {
+  const cat = categories.find((c) => c.key === t.category);
   return {
     id,
     title: t.title || "",
@@ -45,13 +70,14 @@ export function taskOut(id, t = {}) {
     status: statusOut(t.status),
     priority: PRIORITIES.includes(t.priority) ? t.priority : "medium",
     category: t.category || "work",
+    ...(cat ? { category_name: cat.label || cat.key } : {}),
     ...(t.source ? { source: t.source } : {}),
   };
 }
 
 // The fields a caller may set. Returns { data } or { error }. `partial` is an
 // update: only the fields that were sent are checked and returned.
-export function cleanTask(input, { partial = false, categoryKeys = [] } = {}) {
+export function cleanTask(input, { partial = false, categories = [] } = {}) {
   const src = input && typeof input === "object" ? input : {};
   const data = {};
   if (!partial || "title" in src) {
@@ -80,13 +106,18 @@ export function cleanTask(input, { partial = false, categoryKeys = [] } = {}) {
     data.priority = src.priority;
   } else if (!partial) data.priority = "medium";
   if ("category" in src && src.category) {
-    const key = text(src.category, 60);
-    // With categories set up, only one of them: a made-up key would hide the item in the app.
-    if (categoryKeys.length && !categoryKeys.includes(key)) {
-      return { error: `There is no category "${key}". Use one of: ${categoryKeys.join(", ")}.` };
-    }
-    data.category = key;
-  } else if (!partial) data.category = categoryKeys.includes("work") || !categoryKeys.length ? "work" : categoryKeys[0];
+    if (categories.length) {
+      // Only one of the owner's: a made-up key would hide the item in the app.
+      const found = findCategory(src.category, categories);
+      if (!found) return { error: `There is no category "${text(src.category, 60)}". Use one of: ${categoryNames(categories)}.` };
+      data.category = found.key;
+    } else data.category = text(src.category, 60);
+  } else if (!partial) {
+    // A new item has to be put somewhere on purpose. Left to a default it
+    // lands in whichever category happens to be first, which is usually wrong.
+    if (categories.length) return { error: `Choose a category for it, the one it belongs in: ${categoryNames(categories)}.` };
+    data.category = "work";
+  }
   if (partial && !Object.keys(data).length) return { error: "Nothing to change was given." };
   return { data };
 }
@@ -130,9 +161,10 @@ export async function listTasks(db, uid, query = {}) {
   const picked = pickTasks(tasks, { from: query.from, to: query.to, status: query.status === "all" ? "all" : "open", undated: !!query.undated });
   // Cut to a size a caller can take in, and say so: `more` means the list is
   // not all of it, and a narrower range is the way to see the rest.
+  const categories = categoryList(cats);
   return {
-    tasks: picked.slice(0, MAX_LIST).map((t) => taskOut(t.id, t)),
-    categories: cats.filter((c) => c.key).map((c) => ({ key: c.key, label: c.label || c.key })),
+    tasks: picked.slice(0, MAX_LIST).map((t) => taskOut(t.id, t, categories)),
+    categories,
     total: picked.length,
     more: picked.length > MAX_LIST,
   };
@@ -146,7 +178,7 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
   if (add.length > MAX_BATCH || update.length > MAX_BATCH) return { status: 400, error: `At most ${MAX_BATCH} items of each kind in one call.` };
 
   const [existing, cats] = await Promise.all([ownerDocs(db, uid, "tasks"), ownerDocs(db, uid, "categories")]);
-  const categoryKeys = cats.map((c) => c.key).filter(Boolean);
+  const categories = categoryList(cats);
   // The owner's email, as the app stamps it on what they create themselves.
   const email = (existing.find((t) => t.created_by) || {}).created_by || null;
   const mine = new Map(existing.map((t) => [t.id, t]));
@@ -155,7 +187,7 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
   const updated = [];
   const errors = [];
   for (const [i, item] of add.entries()) {
-    const { data, error: bad } = cleanTask(item, { categoryKeys });
+    const { data, error: bad } = cleanTask(item, { categories });
     const error = bad || spanProblem(data);
     if (error) { errors.push({ add: i, error }); continue; }
     // The same title on the same day already there: say so rather than double it.
@@ -165,7 +197,7 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
     const doc = { ...data, userId: uid, created_by: email, source: "dolphin", created_date: now, updated_date: now };
     const ref = await db.collection("tasks").add(doc);
     existing.push({ id: ref.id, ...doc });
-    added.push(taskOut(ref.id, doc));
+    added.push(taskOut(ref.id, doc, categories));
   }
   for (const [i, item] of update.entries()) {
     const id = String(item?.id || "");
@@ -173,7 +205,7 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
     // Not found and not yours look the same on purpose.
     if (!cur) { errors.push({ update: i, error: `There is no calendar item with id "${id.slice(0, 40)}".` }); continue; }
     const { id: _drop, ...fields } = item;
-    const { data, error: bad } = cleanTask(fields, { partial: true, categoryKeys });
+    const { data, error: bad } = cleanTask(fields, { partial: true, categories });
     // Checked on the item as it will be: a moved start can pass an old end.
     const after = bad ? null : { due_date: cur.due_date || null, end_date: cur.end_date || null, ...data };
     const error = bad || spanProblem(after);
@@ -184,9 +216,9 @@ export async function writeTasks(db, uid, body = {}, { now = new Date().toISOStr
     if (data.status && data.status !== "done") patch.completed_date = null;
     await db.collection("tasks").doc(id).set(patch, { merge: true });
     mine.set(id, { ...cur, ...patch });
-    updated.push(taskOut(id, { ...cur, ...patch }));
+    updated.push(taskOut(id, { ...cur, ...patch }, categories));
   }
-  return { added, updated, errors };
+  return { added, updated, errors, categories };
 }
 
 // The whole job, as { status, body }: ping, list, or write.
@@ -194,7 +226,12 @@ export async function handleTasks(db, uid, req) {
   const query = req.query || {};
   // "Are you there?" from the connected app, asked every few minutes: answered
   // without reading anything, so it costs the database nothing.
-  if (req.method === "GET" && query.ping) return { status: 200, body: { ok: true } };
+  // With categories=1 it also says which categories there are (a handful of
+  // reads, never the tasks), so a bot can be told what to file things under.
+  if (req.method === "GET" && query.ping) {
+    if (!query.categories) return { status: 200, body: { ok: true } };
+    return { status: 200, body: { ok: true, categories: categoryList(await ownerDocs(db, uid, "categories")) } };
+  }
   if (req.method === "GET") return { status: 200, body: await listTasks(db, uid, query) };
   if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed" } };
   const out = await writeTasks(db, uid, req.body || {});

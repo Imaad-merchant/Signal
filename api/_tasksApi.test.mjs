@@ -1,7 +1,7 @@
 // node --test api/_tasksApi.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanTask, handleTasks, isDate, listTasks, pickTasks, taskOut, writeTasks, MAX_BATCH, MAX_LIST } from "./_tasksApi.js";
+import { cleanTask, findCategory, handleTasks, isDate, listTasks, pickTasks, taskOut, writeTasks, MAX_BATCH, MAX_LIST } from "./_tasksApi.js";
 
 // A stand-in for the Admin Firestore: collections of docs, with the three
 // calls the module makes (where().get(), add(), doc().set()).
@@ -52,14 +52,19 @@ test("a caller is shown a task's own fields and nothing about who owns it", () =
   assert.equal("gcal_id" in out, false);
 });
 
-test("a new item needs a title, and gets sensible defaults", () => {
-  assert.deepEqual(cleanTask({ title: "  Call   the firm " }, { categoryKeys: ["work", "school"] }), { data: { title: "Call the firm", status: "todo", priority: "medium", category: "work" } });
+test("a new item needs a title and a category, and gets sensible defaults", () => {
+  const cats = [{ key: "work", label: "Work" }, { key: "school", label: "School" }];
+  assert.deepEqual(cleanTask({ title: "  Call   the firm ", category: "work" }, { categories: cats }), { data: { title: "Call the firm", status: "todo", priority: "medium", category: "work" } });
+  // Not left to land in whichever category is first.
+  assert.match(cleanTask({ title: "x" }, { categories: cats }).error, /Choose a category.*Work, School/);
+  // With no categories set up at all, it goes under "work", as before.
+  assert.equal(cleanTask({ title: "x" }).data.category, "work");
   assert.match(cleanTask({}).error, /title/);
   assert.match(cleanTask({ title: "x", due_date: "tomorrow" }).error, /not a date/);
   assert.match(cleanTask({ title: "x", status: "finished" }).error, /Status must be/);
   assert.match(cleanTask({ title: "x", priority: "urgent" }).error, /Priority must be/);
   // A category that does not exist would hide the item in the app.
-  assert.match(cleanTask({ title: "x", category: "gym" }, { categoryKeys: ["work", "school"] }).error, /no category "gym".*work, school/);
+  assert.match(cleanTask({ title: "x", category: "gym" }, { categories: [{ key: "work", label: "Work" }, { key: "school", label: "School" }] }).error, /no category "gym".*Work, School/);
   // Fields a caller may not set are dropped, not stored.
   const { data } = cleanTask({ title: "x", userId: "someone-else", gcal_id: "g", source: "evil" });
   assert.deepEqual(Object.keys(data).sort(), ["category", "priority", "status", "title"]);
@@ -99,6 +104,32 @@ test("a long list is cut, and says it was", async () => {
   assert.equal(whole.total, 3);
 });
 
+test("a category is found the way a person names it", () => {
+  const cats = [
+    { key: "uh_1775714003126", label: "UH" },
+    { key: "travel_1779852221193", label: "Travel" },
+    { key: "home", label: "Home" },
+    { key: "fa", label: "FA" },
+  ];
+  assert.equal(findCategory("uh_1775714003126", cats).key, "uh_1775714003126");
+  assert.equal(findCategory("UH", cats).key, "uh_1775714003126");
+  assert.equal(findCategory("uh", cats).key, "uh_1775714003126");
+  assert.equal(findCategory("  travel ", cats).key, "travel_1779852221193");
+  assert.equal(findCategory("HOME", cats).key, "home");
+  assert.equal(findCategory("school", cats), null);
+  assert.equal(findCategory("", cats), null);
+  // Through a write: stored under the real key, shown with its name.
+  assert.deepEqual(cleanTask({ title: "Exam", category: "uh" }, { categories: cats }).data.category, "uh_1775714003126");
+});
+
+test("a ping can say which categories there are, reading nothing else", async () => {
+  const reads = [];
+  const db = { collection(name) { reads.push(name); return fakeDb(seed()).collection(name); } };
+  const out = await handleTasks(db, ME, { method: "GET", query: { job: "tasks", ping: "1", categories: "1" } });
+  assert.deepEqual(out, { status: 200, body: { ok: true, categories: [{ key: "work", label: "Work" }, { key: "school", label: "School" }] } });
+  assert.deepEqual(reads, ["categories"]);
+});
+
 test("a list call returns only the owner's items and categories", async () => {
   const out = await listTasks(fakeDb(seed()), ME, {});
   assert.deepEqual(out.tasks.map((t) => t.id), ["t1", "t3", "t4"]);
@@ -111,7 +142,7 @@ test("adding writes the item as the owner's, marked as from Dolphin", async () =
   const db = fakeDb(seed());
   const out = await writeTasks(db, ME, { add: [{ title: "Acme info session", due_date: "2026-12-14", category: "school", priority: "high" }] }, { now: "2026-12-08T20:00:00.000Z" });
   assert.equal(out.errors.length, 0);
-  assert.deepEqual(out.added, [{ id: "new1", title: "Acme info session", due_date: "2026-12-14", status: "todo", priority: "high", category: "school", source: "dolphin" }]);
+  assert.deepEqual(out.added, [{ id: "new1", title: "Acme info session", due_date: "2026-12-14", status: "todo", priority: "high", category: "school", category_name: "School", source: "dolphin" }]);
   const stored = db.raw("tasks").find((t) => t.id === "new1");
   assert.equal(stored.userId, ME);
   assert.equal(stored.created_by, "me@example.test");
@@ -121,7 +152,7 @@ test("adding writes the item as the owner's, marked as from Dolphin", async () =
 
 test("adding the same thing on the same day twice is refused, with the id of the one already there", async () => {
   const db = fakeDb(seed());
-  const out = await writeTasks(db, ME, { add: [{ title: "econ MIDTERM", due_date: "2026-12-10" }, { title: "Econ midterm", due_date: "2026-12-11" }] });
+  const out = await writeTasks(db, ME, { add: [{ title: "econ MIDTERM", due_date: "2026-12-10", category: "school" }, { title: "Econ midterm", due_date: "2026-12-11", category: "School" }] });
   assert.equal(out.added.length, 1);
   assert.equal(out.added[0].due_date, "2026-12-11");
   assert.deepEqual(out.errors.map((e) => [e.add, e.id]), [[0, "t1"]]);
@@ -154,10 +185,10 @@ test("changing: only the owner's items, only the fields sent; done stamps the da
 test("something over several days: the end follows the start, and a range catches it part-way", async () => {
   const db = fakeDb(seed());
   const out = await writeTasks(db, ME, { add: [
-    { title: "Recruiting trip", due_date: "2026-12-18", end_date: "2026-12-20" },
-    { title: "Backwards", due_date: "2026-12-18", end_date: "2026-12-17" },
-    { title: "One day", due_date: "2026-12-22", end_date: "2026-12-22" },
-    { title: "No start", end_date: "2026-12-22" },
+    { title: "Recruiting trip", due_date: "2026-12-18", end_date: "2026-12-20", category: "work" },
+    { title: "Backwards", due_date: "2026-12-18", end_date: "2026-12-17", category: "work" },
+    { title: "One day", due_date: "2026-12-22", end_date: "2026-12-22", category: "work" },
+    { title: "No start", end_date: "2026-12-22", category: "work" },
   ] });
   assert.deepEqual(out.added.map((t) => [t.title, t.end_date]), [["Recruiting trip", "2026-12-20"], ["One day", undefined]]);
   assert.equal("end_date" in db.raw("tasks").find((t) => t.title === "One day"), false);
@@ -179,7 +210,7 @@ test("the job: a ping reads nothing; a list, a write and anything else are told 
   const list = await handleTasks(db, ME, { method: "GET", query: { job: "tasks" } });
   assert.equal(list.status, 200);
   assert.equal(list.body.tasks.length, 3);
-  const write = await handleTasks(db, ME, { method: "POST", query: {}, body: { add: [{ title: "New thing", due_date: "2026-12-15" }] } });
+  const write = await handleTasks(db, ME, { method: "POST", query: {}, body: { add: [{ title: "New thing", due_date: "2026-12-15", category: "work" }] } });
   assert.equal(write.body.added.length, 1);
   assert.equal((await handleTasks(db, ME, { method: "POST", query: {}, body: {} })).status, 400);
   assert.equal((await handleTasks(db, ME, { method: "DELETE", query: {} })).status, 405);
