@@ -37,7 +37,7 @@ export default function PageSwitcher({ currentPageName, className = "" }) {
             title={label}
             aria-label={label}
             aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-1.5 rounded px-2 py-1.5 text-[11px] font-medium transition-colors ${
+            className={`flex items-center gap-1.5 rounded px-1.5 py-1.5 md:px-2 text-[11px] font-medium transition-colors ${
               active ? "bg-white/10 text-blue-300" : "text-gray-500 hover:bg-white/5 hover:text-gray-300"
             }`}
           >
