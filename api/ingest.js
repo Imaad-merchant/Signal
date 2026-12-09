@@ -2,6 +2,7 @@
 // shared secret their bearer token matches — so this is one Serverless Function
 // instead of two (Hobby plan caps a deployment at 12):
 //   - the local worker      → Authorization: Bearer <DEVICE_TOKEN>  (POST telemetry/grades)
+//   - a connected app       → the same DEVICE_TOKEN, ?job=tasks  (calendar items)
 //   - the Vercel Cron poller → Authorization: Bearer <CRON_SECRET>  (GET, pull Google)
 // Both write with the Admin SDK. A leaked DEVICE_TOKEN can only touch DEVICE_USER_ID.
 import { timingSafeEqual } from "node:crypto";
@@ -12,6 +13,7 @@ import { callLLM, parseJSON } from "./_llm.js";
 import { refreshAccessToken, listImportantMail, listRecentDriveFiles, listUpcomingEvents, searchDrive, exportFileText } from "./google/_client.js";
 import { syncPlaidItem } from "./plaid/_client.js";
 import { syncCalendarForUser } from "./google/_sync.js";
+import { listTasks, writeTasks } from "./_tasksApi.js";
 
 function matches(header, secret) {
   if (!secret) return false;
@@ -60,6 +62,9 @@ export default async function handler(req, res) {
     const job = req.query && req.query.job;
     if (job === "outbox") return await pullOutbox(db, res);
     if (job === "commands") return await pullCommands(db, res);
+    // A connected app (Dolphin's bots) reading and writing calendar items:
+    // GET lists, POST adds and changes. See _tasksApi.js.
+    if (job === "tasks") return await tasksJob(db, req, res);
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
     return await workerPush(db, req, res);
   } catch (err) {
@@ -564,6 +569,18 @@ Return JSON: { "bucket": string, "title": string, "content": markdown }`;
       status: "pending", created_date: now,
     });
   } catch { /* ignore */ }
+}
+
+// ?job=tasks — the owner's calendar items for a connected app. Owner-scoped like
+// every device call: DEVICE_USER_ID decides whose, never the caller.
+async function tasksJob(db, req, res) {
+  const uid = process.env.DEVICE_USER_ID;
+  if (!uid) return res.status(503).json({ error: "DEVICE_USER_ID not configured" });
+  if (req.method === "GET") return res.status(200).json(await listTasks(db, uid, req.query || {}));
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  const out = await writeTasks(db, uid, req.body || {});
+  if (out.error) return res.status(out.status || 400).json({ error: out.error });
+  return res.status(200).json(out);
 }
 
 // GET ?job=outbox — pending notes for the worker to write into the vault (marks them "writing").
