@@ -122,6 +122,19 @@ function DashboardPreview() {
   );
 }
 
+// A PDF page with an up-arrow: "bring a file in".
+function UploadPreview() {
+  return (
+    <svg viewBox="0 0 120 80" className="w-full h-full">
+      <rect x="32" y="4" width="56" height="72" rx="5" fill="#f8fafc" />
+      <rect x="32" y="4" width="56" height="15" rx="5" fill="#ef4444" />
+      <rect x="32" y="12" width="56" height="7" fill="#ef4444" />
+      <text x="60" y="15" textAnchor="middle" fontSize="8" fontWeight="700" fill="#fff" fontFamily="sans-serif">PDF</text>
+      <path d="M60 64 V36 M50 46 L60 36 L70 46" stroke="#3b82f6" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </svg>
+  );
+}
+
 function CreateCard({ preview, title, subtitle, onClick }) {
   return (
     <button
@@ -170,7 +183,8 @@ const SORTS = [
   { key: "type", label: "Type" },
 ];
 
-export default function DocsHome({ pages, user, onOpen, onCreate, onDelete, onUpdate, onCreateFolder, onMove }) {
+export default function DocsHome({ pages, user, onOpen, onCreate, onUpload, onDelete, onUpdate, onCreateFolder, onMove }) {
+  const uploadRef = useRef(null);
   const [sortKey, setSortKey] = useState("modified");
   const [sortOpen, setSortOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -251,10 +265,23 @@ export default function DocsHome({ pages, user, onOpen, onCreate, onDelete, onUp
               <FolderPlus className="h-3.5 w-3.5" /> New folder
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3 max-w-lg sm:grid-cols-3 sm:max-w-2xl">
+          <div className="grid grid-cols-2 gap-3 max-w-lg sm:grid-cols-4 sm:max-w-4xl">
             <CreateCard preview={<DocPreview />} title="Document" subtitle="Rich-text notes" onClick={() => onCreate("document")} />
             <CreateCard preview={<WhiteboardPreview />} title="Whiteboard" subtitle="Freeform canvas" onClick={() => onCreate("whiteboard")} />
             <CreateCard preview={<DashboardPreview />} title="Dashboard" subtitle="Transcript, credits & GPA" onClick={() => onCreate("dashboard")} />
+            <CreateCard preview={<UploadPreview />} title="Upload" subtitle="PDF to document or whiteboard" onClick={() => uploadRef.current?.click()} />
+            <input
+              ref={uploadRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              aria-label="Upload a PDF"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = ""; // let the same file be picked again
+                if (f) onUpload?.(f, folderId);
+              }}
+            />
           </div>
         </section>
 

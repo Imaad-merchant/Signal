@@ -23,6 +23,7 @@ import TemplatePicker from "../components/tasks/TemplatePicker";
 import { ICON_MAP } from "../components/tasks/NotionSidebar";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
+import DOMPurify from "dompurify";
 import PageSwitcher from "../components/PageSwitcher";
 import { format, isToday, parseISO } from "date-fns";
 import { useIsMobile } from "../components/useIsMobile";
@@ -377,6 +378,63 @@ export default function Tasks() {
 
   // AI Visualize — turn the current document's notes into a whiteboard page
   const [aiVisualizing, setAiVisualizing] = useState(false);
+  // Upload → page. The server reads the PDF with Claude and says whether it is a
+  // document (HTML for the editor) or a whiteboard (an outline we draw with the
+  // existing visualizeNotes route). No page is created unless that succeeds.
+  const [importing, setImporting] = useState(null); // file name while working
+  const handleImportPdf = async (file, folderId = null) => {
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+      alert("Only PDFs can be uploaded for now.");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      alert("That PDF is over 20 MB. Try a smaller one.");
+      return;
+    }
+    setImporting(file.name);
+    try {
+      const pdf = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = () => reject(new Error("Couldn't read the file"));
+        r.readAsDataURL(file);
+      });
+      const res = await base44.functions.invoke("importPdf", { pdf, filename: file.name });
+      const { kind, title, body } = res.data || {};
+      if (!body) throw new Error("Nothing came back from the PDF");
+
+      let payload;
+      if (kind === "whiteboard") {
+        const vis = await base44.functions.invoke("visualizeNotes", { notes: body });
+        const objects = vis.data?.objects;
+        if (!objects || !objects.length) throw new Error("Couldn't lay that PDF out as a whiteboard");
+        payload = { type: "whiteboard", whiteboard: JSON.stringify(objects), content: "" };
+      } else {
+        // data-type / data-checked (task lists) survive: DOMPurify keeps data-* by default.
+        payload = { type: "document", content: DOMPurify.sanitize(body), whiteboard: "" };
+      }
+      const newPage = await base44.entities.Page.create({
+        title: title || file.name.replace(/\.pdf$/i, ""),
+        icon: "file",
+        parent_id: folderId || null,
+        section: "private",
+        status: "not_started",
+        dashboard: "",
+        source: "user",
+        ...payload,
+      });
+      refreshPages();
+      setSelectedPageId(newPage.id);
+      setView("page");
+    } catch (err) {
+      console.error("PDF import failed:", err);
+      alert(`Couldn't import that PDF: ${err.message || "please try again"}`);
+    } finally {
+      setImporting(null);
+    }
+  };
+
   const handleAIVisualize = async (notesText) => {
     if (!notesText || !notesText.trim()) {
       alert("Add some notes first, then click AI Visualize.");
@@ -764,6 +822,12 @@ export default function Tasks() {
             </div>
           )}
           <div className="flex-1" />
+          {importing && (
+            <div className="flex min-w-0 items-center gap-2 px-2.5 py-1 rounded-md bg-blue-500/10 border border-blue-500/20 text-[11.5px] text-blue-300">
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+              <span className="truncate">Importing {importing}… this can take a minute</span>
+            </div>
+          )}
           {aiVisualizing && (
             <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-purple-500/10 border border-purple-500/20 text-[11.5px] text-purple-300">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -871,6 +935,7 @@ export default function Tasks() {
               user={user}
               onOpen={(p) => { setSelectedPageId(p.id); setView("page"); }}
               onCreate={(type) => handleCreateFromTemplate({ type, icon: type === "dashboard" ? "grad" : "file", title: "" })}
+              onUpload={handleImportPdf}
               onDelete={handleDeletePage}
               onUpdate={handleUpdatePageById}
               onCreateFolder={handleCreateFolder}
