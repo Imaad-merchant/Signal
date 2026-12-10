@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/importPdf.js": {
+      "maxDuration": 300
+    },
     "api/**": {
       "maxDuration": 60
     }
