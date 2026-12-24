@@ -1,7 +1,9 @@
-import React, { useState } from "react";
-import { auth } from "@/api/firebase";
+import React, { useEffect, useState } from "react";
+import { auth, canSignInByRedirect } from "@/api/firebase";
 import {
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -34,6 +36,12 @@ export default function Login() {
   const [error, setError] = useState("");
   const [googleError, setGoogleError] = useState("");
 
+  // Coming back from Google without a pop-up: a success signs the person in by
+  // itself (AuthContext), so only a failure needs handling here.
+  useEffect(() => {
+    getRedirectResult(auth).catch((err) => setGoogleError(googleErrorMessage(err)));
+  }, []);
+
   const handleGoogle = async () => {
     setLoading(true);
     setError("");
@@ -41,7 +49,17 @@ export default function Login() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setGoogleError(googleErrorMessage(err));
+      if (err.code === "auth/popup-blocked" && canSignInByRedirect) {
+        try {
+          // Leaves for Google in this same tab.
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setGoogleError(googleErrorMessage(redirectErr));
+        }
+      } else {
+        setGoogleError(googleErrorMessage(err));
+      }
     }
     setLoading(false);
   };

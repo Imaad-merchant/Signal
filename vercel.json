@@ -12,6 +12,7 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/$1" },
+    { "source": "/__/(.*)", "destination": "https://signal-54014.firebaseapp.com/__/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
