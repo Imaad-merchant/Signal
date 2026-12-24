@@ -1,13 +1,24 @@
 import { verifyAuth } from "./_auth.js";
 import { callLLM, llmConfigured, imageBlock, parseJSON } from "./_llm.js";
+import { askDolphin, shouldAskDolphin } from "./_dolphin.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  let uid;
   try {
-    await verifyAuth(req);
+    ({ uid } = await verifyAuth(req));
   } catch {
     return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  // The owner's chat is answered by Dolphin, with what it remembers about them.
+  // Everything else, and anything Dolphin couldn't answer, goes to Claude below.
+  const { messages: asked, tasks: allOfThem, categories: cats, imageUrls: images } = req.body || {};
+  if (shouldAskDolphin({ uid, messages: asked, imageUrls: images })) {
+    const minimal = (Array.isArray(allOfThem) ? allOfThem : []).map(({ id, title, due_date, category, status }) => ({ id, title, due_date, category, status }));
+    const answer = await askDolphin({ messages: asked, tasks: minimal, categories: (Array.isArray(cats) ? cats : []).map(({ key, label, color }) => ({ key, label, color })) });
+    if (answer) return res.status(200).json(answer);
   }
 
   if (!llmConfigured()) return res.status(500).json({ error: "LLM not configured (ANTHROPIC_API_KEY)" });
