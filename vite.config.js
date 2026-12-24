@@ -61,7 +61,8 @@ export default defineConfig({
           {
             // Page navigations: try the network first (Vercel's SPA rewrite serves
             // index.html for deep links like /cowork), fall back to cache offline.
-            urlPattern: ({ request }) => request.mode === 'navigate',
+            // Not /__/: those are Google's sign-in pages, whose URLs carry one-time codes.
+            urlPattern: ({ request, url }) => request.mode === 'navigate' && !url.pathname.startsWith('/__/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'app-html',
@@ -71,7 +72,7 @@ export default defineConfig({
           },
           {
             // JS/CSS/workers: network-first so a new build's assets load immediately.
-            urlPattern: ({ request }) => ['script', 'style', 'worker'].includes(request.destination),
+            urlPattern: ({ request, url }) => ['script', 'style', 'worker'].includes(request.destination) && !url.pathname.startsWith('/__/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'app-assets',
