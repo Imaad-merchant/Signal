@@ -1,11 +1,13 @@
 import { verifyAuth } from "./_auth.js";
-import { callLLM, llmConfigured, parseJSON } from "./_llm.js";
+import { llmConfigured, parseJSON } from "./_llm.js";
+import { callAI } from "./_dolphin.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  let uid;
   try {
-    await verifyAuth(req);
+    ({ uid } = await verifyAuth(req));
   } catch {
     return res.status(401).json({ error: "Unauthorized" });
   }
@@ -67,7 +69,7 @@ JSON ONLY. No markdown, no explanation.`;
 
     let content;
     try {
-      content = await callLLM({ system: systemPrompt, user: userPrompt, json: true, maxTokens: 8000, effort: "medium" });
+      content = await callAI({ uid, system: systemPrompt, user: userPrompt, json: true, maxTokens: 8000, effort: "medium" });
     } catch (err) {
       console.error("aiCanvas LLM error:", err.message);
       return res.status(500).json({ error: "AI request failed" });

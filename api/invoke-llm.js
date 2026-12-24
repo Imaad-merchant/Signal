@@ -1,11 +1,13 @@
 import { verifyAuth } from "./_auth.js";
-import { callLLM, llmConfigured, imageBlock, parseJSON } from "./_llm.js";
+import { llmConfigured, imageBlock, parseJSON } from "./_llm.js";
+import { callAI } from "./_dolphin.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  let uid;
   try {
-    await verifyAuth(req);
+    ({ uid } = await verifyAuth(req));
   } catch {
     return res.status(401).json({ error: "Unauthorized" });
   }
@@ -25,7 +27,7 @@ export default async function handler(req, res) {
       .map(imageBlock);
     const content = [...images, { type: "text", text }];
 
-    const out = await callLLM({ content, json: !!response_json_schema, maxTokens: 4000 });
+    const out = await callAI({ uid: file_urls?.length ? null : uid, content, json: !!response_json_schema, maxTokens: 4000 });
 
     if (response_json_schema) {
       const parsed = parseJSON(out);

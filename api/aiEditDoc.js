@@ -1,11 +1,13 @@
 import { verifyAuth } from "./_auth.js";
-import { callLLM, llmConfigured } from "./_llm.js";
+import { llmConfigured } from "./_llm.js";
+import { callAI } from "./_dolphin.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  let uid;
   try {
-    await verifyAuth(req);
+    ({ uid } = await verifyAuth(req));
   } catch {
     return res.status(401).json({ error: "Unauthorized" });
   }
@@ -75,7 +77,7 @@ OUTPUT HTML ONLY.`;
 
     let html;
     try {
-      html = await callLLM({ system: systemPrompt, user: userText, maxTokens: 6000 });
+      html = await callAI({ uid, system: systemPrompt, user: userText, maxTokens: 6000 });
     } catch (err) {
       console.error("aiEditDoc LLM error:", err.message);
       return res.status(500).json({ error: "AI request failed" });

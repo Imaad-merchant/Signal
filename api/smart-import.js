@@ -1,5 +1,6 @@
 import { verifyAuth } from "./_auth.js";
-import { callLLM, llmConfigured, imageBlock, parseJSON } from "./_llm.js";
+import { llmConfigured, imageBlock, parseJSON } from "./_llm.js";
+import { callAI } from "./_dolphin.js";
 
 export const config = {
   api: {
@@ -12,8 +13,9 @@ export const config = {
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  let uid;
   try {
-    await verifyAuth(req);
+    ({ uid } = await verifyAuth(req));
   } catch {
     return res.status(401).json({ error: "Unauthorized" });
   }
@@ -76,7 +78,7 @@ Be thorough — extract EVERY task/event you can find. Respond with valid JSON o
 
     let content;
     try {
-      content = await callLLM({ system: systemPrompt, content: userContent, json: true, maxTokens: 16000 });
+      content = await callAI({ uid, system: systemPrompt, content: userContent, json: true, maxTokens: 16000 });
     } catch (err) {
       console.error("Smart import LLM error:", err.message);
       return res.status(500).json({ error: "AI processing failed" });
