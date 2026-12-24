@@ -1,6 +1,7 @@
 import { verifyAuth } from "./_auth.js";
 import { llmConfigured, parseJSON } from "./_llm.js";
 import { callAI } from "./_dolphin.js";
+import { labelShapes } from "./_whiteboard.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -81,7 +82,7 @@ Aim for 10–40 objects. Make it look intentional and pretty. NO extra prose, NO
     const parsed = parseJSON(content);
     if (!Array.isArray(parsed.objects)) parsed.objects = [];
     // Add ids to objects
-    parsed.objects = parsed.objects.map((o, i) => ({ id: `viz_${Date.now()}_${i}`, ...o }));
+    parsed.objects = labelShapes(parsed.objects.map((o, i) => ({ id: `viz_${Date.now()}_${i}`, ...o })));
     if (!parsed.title) parsed.title = "Visual Notes";
     if (!parsed.style) parsed.style = "diagram";
 

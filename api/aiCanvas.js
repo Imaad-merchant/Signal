@@ -1,6 +1,7 @@
 import { verifyAuth } from "./_auth.js";
 import { llmConfigured, parseJSON } from "./_llm.js";
 import { callAI } from "./_dolphin.js";
+import { labelShapes } from "./_whiteboard.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -84,7 +85,7 @@ JSON ONLY. No markdown, no explanation.`;
         a.object.id = `ai_${Date.now()}_${i}`;
       }
       return a;
-    });
+    }).flatMap((a) => (a.action === "add" && a.object ? labelShapes([a.object]).map((object) => ({ ...a, object })) : [a]));
 
     return res.status(200).json(parsed);
   } catch (err) {
